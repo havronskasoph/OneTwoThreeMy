@@ -1,0 +1,50 @@
+$ docker ps (make gcp-local)
+meetings-gcp-site  nginx:1.27-alpine  0.0.0.0:5000->80/tcp, [::]:5000->80/tcp
+meetings-gcp-api  meetings-backend-cloudrun  8000/tcp, 0.0.0.0:8080->8080/tcp, [::]:8080->8080/tcp
+meetings-gcp-db  postgres:16-alpine  5432/tcp
+
+$ docker inspect meetings-gcp-api: env PORT + command
+PORT=8080
+DB_HOST=meetings-gcp-db
+CORS_ORIGINS=http://localhost:5000
+["sh","-c","exec uvicorn app.main:app --host 0.0.0.0 --port \"$PORT\" --proxy-headers --forwarded-allow-ips='*'"]
+
+$ docker exec meetings-gcp-api pip show mangum   # the Lambda adapter is not in the image
+WARNING: Package(s) not found: mangum
+
+$ docker logs meetings-gcp-api
+WARNING:  COGNITO_USER_POOL_ID is not set: auth is disabled and every request acts as the local user
+INFO:     Started server process [1]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8080 (Press CTRL+C to quit)
+INFO:     172.20.0.1:59476 - "POST /api/meetings HTTP/1.1" 201 Created
+
+$ curl -s http://localhost:8080/api/health
+{"status":"ok"}
+
+$ curl -s http://localhost:8080/api/meetings   # reads from PostgreSQL
+[
+    {
+        "id": "17f223bd-fd96-4a0d-ab7c-2886b8f7db76",
+        "title": "Lab 9: Spry on Google Cloud (demo)",
+        "description": "Read from PostgreSQL by the Cloud Run image",
+        "call_link": null,
+        "place": "UCU, room 201",
+        "starts_at": "2026-11-24T12:00:00Z",
+        "ends_at": "2026-11-24T13:00:00Z",
+        "owner_id": "8bf1659b-1c4f-41a2-8a16-1abb5fd4f13b",
+        "participants": [
+            {
+                "id": "04fb8f08-511d-451a-abb2-44bcace9a2ec",
+                "name": "Anna Kovalenko",
+                "email": "anna@example.com"
+            }
+        ],
+        "agenda": null,
+        "created_at": "2026-11-24T08:55:07.298796Z"
+    }
+]
+
+$ curl -s -o /dev/null -w "%{http_code}" http://localhost:5000/
+200

@@ -449,6 +449,80 @@ aws-deploy: aws-backend-deploy aws-frontend-deploy ## Deploy the CloudFormation 
 aws-destroy: aws-frontend-destroy aws-backend-destroy ## Delete the CloudFormation stacks (each asks first). Destroy infra/ first with a destroy run in HCP Terraform
 	@echo "The Terraform resources (Cognito with every account, reports bucket, parser) are destroyed only by a destroy run in HCP Terraform."
 
+##@ Google Cloud (Lab 9: gcp/ in its own HCP Terraform workspace meetings-gcp; see docs/gcp.md)
+
+GCP_PROJECT ?= $(shell $(TF) -chdir=gcp output -raw image_repository 2>/dev/null | cut -d/ -f2)
+GCP_REGION  ?= us-central1
+GCP_REPO     = $(GCP_REGION)-docker.pkg.dev/$(GCP_PROJECT)/$(PROJECT)/backend
+gcp_output   = $(shell $(TF) -chdir=gcp output -raw $(1) 2>/dev/null)
+# Local stand-in for Cloud Run + Cloud SQL (`make gcp-local`), for the no-account route
+GCP_LOCAL_NET := $(PROJECT)-gcp-local
+
+.PHONY: gcp-init gcp-validate gcp-plan gcp-outputs gcp-push gcp-migrate gcp-frontend gcp-db-stop gcp-db-start gcp-health
+gcp-init: ## Connect gcp/ to its HCP Terraform workspace (needs `terraform login` once; no Google credentials)
+	$(TF) -chdir=gcp init
+
+gcp-validate: ## Check gcp/ (formatting, syntax, types, references); touches nothing in the cloud
+	$(TF) -chdir=gcp fmt -check -recursive
+	$(TF) -chdir=gcp validate
+	$(TF) -chdir=gcp/bootstrap init -backend=false -input=false >/dev/null
+	$(TF) -chdir=gcp/bootstrap validate
+
+gcp-plan: ## Plan gcp/ (needs the project and Google credentials: workspace dynamic credentials or gcloud ADC)
+	$(TF) -chdir=gcp plan
+
+gcp-outputs: ## Show the gcp/ outputs (API and site URLs, image repository, Cloud SQL instance)
+	$(TF) -chdir=gcp output
+
+gcp-push: ## Build the backend image (back/Dockerfile, no Lambda adapter) for linux/amd64 and push it to Artifact Registry
+	@test -n "$(GCP_PROJECT)" || { echo "Set GCP_PROJECT=<project-id> (or apply gcp/ first)"; exit 1; }
+	gcloud auth configure-docker $(GCP_REGION)-docker.pkg.dev --quiet
+	docker build --platform linux/amd64 -t $(GCP_REPO):$(TAG) back
+	docker push $(GCP_REPO):$(TAG)
+	@echo "Now set backend_image = \"$(GCP_REPO):$(TAG)\" in the workspace and apply gcp/, then: make gcp-migrate"
+
+gcp-migrate: ## Run Alembic migrations (and seeding) on Cloud SQL with the Cloud Run job
+	gcloud run jobs execute $(call gcp_output,migrate_job) --region $(GCP_REGION) --project $(GCP_PROJECT) --wait
+
+gcp-frontend: ## Build the SPA (same origin: /api is rewritten to Cloud Run) and deploy it to Firebase Hosting
+	@# VITE_API_URL empty = same origin: Firebase Hosting rewrites /api/** to the Cloud Run service.
+	@# Sign-in and the agenda parser still run on AWS, so their settings come from infra/ as before.
+	cd front && npm ci --no-audit --no-fund && VITE_API_URL= \
+	  VITE_COGNITO_REGION=$(AWS_REGION) VITE_COGNITO_USER_POOL_ID=$(COGNITO_POOL_ID) \
+	  VITE_COGNITO_CLIENT_ID=$(COGNITO_CLIENT) VITE_COGNITO_DOMAIN=$(call tf_output,hosted_ui_domain) \
+	  VITE_PARSER_URL="$(call tf_output,parser_url)" npm run build
+	cd front && npx --yes firebase-tools@14 deploy --only hosting --project $(GCP_PROJECT)
+
+gcp-health: ## Call /api/health through Firebase Hosting (reads the database)
+	curl -fsS $(call gcp_output,site_url)/api/health; echo
+
+gcp-db-stop: ## Stop Cloud SQL (no compute bill; storage and the idle public IPv4 still billed). Then set db_running = false in gcp/
+	gcloud sql instances patch $(call gcp_output,db_instance) --activation-policy NEVER --project $(GCP_PROJECT) --quiet
+
+gcp-db-start: ## Start the Cloud SQL instance again
+	gcloud sql instances patch $(call gcp_output,db_instance) --activation-policy ALWAYS --project $(GCP_PROJECT) --quiet
+
+.PHONY: gcp-local gcp-local-down
+gcp-local: ## No-account route: run the Cloud Run image as Cloud Run would (PORT=8080) next to PostgreSQL, site on :5000
+	docker network create $(GCP_LOCAL_NET) 2>/dev/null || true
+	docker run -d --name $(PROJECT)-gcp-db --network $(GCP_LOCAL_NET) -e POSTGRES_USER=meetings \
+	  -e POSTGRES_PASSWORD=meetings -e POSTGRES_DB=meetings postgres:16-alpine
+	docker build -t $(PROJECT)-backend-cloudrun back
+	until docker exec $(PROJECT)-gcp-db pg_isready -U meetings -d meetings >/dev/null 2>&1; do sleep 1; done
+	@# What the Cloud Run job (gcp/run.tf, `make gcp-migrate`) does: migrations on the empty database
+	docker run --rm --network $(GCP_LOCAL_NET) -e DB_HOST=$(PROJECT)-gcp-db -e DB_PASSWORD=meetings -e SEED=true \
+	  $(PROJECT)-backend-cloudrun sh -c "alembic upgrade head && python -m app.seed"
+	docker run -d --name $(PROJECT)-gcp-api --network $(GCP_LOCAL_NET) -e PORT=8080 -p 8080:8080 \
+	  -e DB_HOST=$(PROJECT)-gcp-db -e DB_PASSWORD=meetings -e CORS_ORIGINS=http://localhost:5000 \
+	  $(PROJECT)-backend-cloudrun
+	cd front && VITE_API_URL=http://localhost:8080 npm run build
+	docker run -d --name $(PROJECT)-gcp-site -p 5000:80 -v $(CURDIR)/front/dist:/usr/share/nginx/html:ro nginx:1.27-alpine
+	@echo "Site: http://localhost:5000   API: http://localhost:8080/api/health"
+
+gcp-local-down: ## Stop and remove the gcp-local containers and network
+	-docker rm -f $(PROJECT)-gcp-site $(PROJECT)-gcp-api $(PROJECT)-gcp-db
+	-docker network rm $(GCP_LOCAL_NET)
+
 ##@ Help
 
 .PHONY: help

@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (gitignored) for laptop runs, or set these as Terraform variables in the
+# HCP Terraform workspace meetings-gcp. None of them is secret.
+project_id           = "spry-havronska-2026"
+region               = "us-central1"
+cognito_user_pool_id = "us-east-1_XXXXXXXXX"
+cognito_client_id    = "xxxxxxxxxxxxxxxxxxxxxxxxxx"
+# After `make gcp-push`:
+# backend_image = "us-central1-docker.pkg.dev/spry-havronska-2026/meetings/backend:<tag>"

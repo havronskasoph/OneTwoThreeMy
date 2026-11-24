@@ -11,13 +11,17 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "pydantic[email]>=2.7",
     "pydantic-settings>=2.3",
-    "mangum>=0.19",
     "pyjwt[crypto]>=2.9",
     # Time zone data for zoneinfo: the Lambda base image has no system tz database.
     "tzdata>=2024.1",
     # Claude on Amazon Bedrock (app.ai): the Messages API through bedrock-mantle.
     "anthropic[bedrock]>=1.0",
 ]
+
+[project.optional-dependencies]
+# Only the AWS Lambda image needs the ASGI-to-Lambda adapter (Dockerfile.lambda installs this extra).
+# Docker Compose and Cloud Run run plain uvicorn on $PORT, without it.
+lambda = ["mangum>=0.19"]
 
 [dependency-groups]
 dev = [

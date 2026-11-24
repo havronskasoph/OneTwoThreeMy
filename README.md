@@ -27,7 +27,7 @@ compose.yaml      # db, backend, frontend
 back/             # FastAPI + SQLAlchemy 2 + Alembic
   app/
     main.py       # app, CORS, error handlers
-    lambda_handler.py # AWS Lambda entry point (Mangum) + migrate action
+    lambda_handler.py # AWS Lambda entry point (Mangum, the optional `lambda` extra) + migrate action
     models.py     # User, Meeting (owner_id → users), Participant, meeting_participants
     auth.py       # Cognito ID-token verification, current user
     schemas.py    # Pydantic request/response models
@@ -36,6 +36,7 @@ back/             # FastAPI + SQLAlchemy 2 + Alembic
     reports/      # weekly meetings report (CSV) and its builder Lambda handler
     ai/           # Paste an agenda: Claude-on-Bedrock parser and its Lambda handler
   alembic/        # migrations (run on container start; on AWS via `make aws-backend-migrate`)
+  Dockerfile        # Docker Compose and Google Cloud Run image: uvicorn on $PORT, no Lambda adapter
   Dockerfile.lambda # AWS Lambda image
   tests/
 front/            # Vite + React + TypeScript + Tailwind + shadcn/ui
@@ -51,6 +52,7 @@ front/            # Vite + React + TypeScript + Tailwind + shadcn/ui
     lib/parser.ts # agenda parser client (VITE_PARSER_URL; empty = Paste an agenda hidden)
   nginx.conf      # serves the SPA, proxies /api to backend
 infra/            # Terraform (*.tf): auth, reports, ai; CloudFormation (*.yaml): backend-ecr, backend, frontend
+gcp/              # Terraform for Google Cloud (Lab 9): Cloud Run, Cloud SQL, Artifact Registry, Firebase Hosting
 ```
 
 ## API
@@ -151,6 +153,30 @@ CI (`.github/workflows/code-style.yml`) runs on every push to `main` and on pull
 | `front/` | ESLint, Prettier, `tsc` | `npm run lint && npm run format:check && npm run typecheck` | `npm run format` |
 
 Config lives in `back/pyproject.toml` (`[tool.ruff]`), `front/eslint.config.js` and `front/.prettierrc.json`.
+
+## Deploy to Google Cloud (core only: site, API, database)
+
+A second environment on Google Cloud, described in `gcp/` with its own state in the HCP Terraform
+workspace `meetings-gcp`: the SPA on **Firebase Hosting** (which rewrites `/api/**` to the API), the
+API on **Cloud Run** (the same `back/Dockerfile` image as Docker Compose, scaled to zero), **Cloud SQL
+for PostgreSQL** db-f1-micro, the password in **Secret Manager**, the image in **Artifact Registry**.
+Sign-in (Cognito), the agenda parser (Bedrock) and the weekly report (which reads Aurora) **still run
+on AWS**. No service account keys: HCP Terraform and GitHub Actions use Workload Identity Federation
+(`gcp/bootstrap/`), laptops use `gcloud auth application-default login`.
+
+```bash
+make gcp-init gcp-plan    # infrastructure (apply in HCP Terraform)
+make gcp-push             # image → Artifact Registry; set backend_image, apply again
+make gcp-migrate          # Alembic on Cloud SQL (a Cloud Run job)
+make gcp-frontend         # build + firebase deploy
+make gcp-db-stop          # stop the database (storage and its idle public IP are still billed)
+terraform -chdir=gcp destroy   # delete everything; the only way to $0
+make gcp-local            # without an account: the Cloud Run image on PORT=8080 + PostgreSQL, site on :5000
+```
+
+Cloud SQL does not pause like Aurora: it bills about $9.40/month while it exists. Full steps:
+[docs/gcp.md](docs/gcp.md); choices: [ADR 0008](docs/adr/0008-google-cloud.md); costs on both clouds:
+[lab9/README.md](lab9/README.md).
 
 ## Deploy to AWS (backend on Lambda + Aurora Serverless, frontend on CloudFront)
 

@@ -705,7 +705,6 @@ dependencies = [
     { name = "alembic" },
     { name = "anthropic", extra = ["bedrock"] },
     { name = "fastapi" },
-    { name = "mangum" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic", extra = ["email"] },
     { name = "pydantic-settings" },
@@ -713,6 +712,11 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "tzdata" },
     { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.optional-dependencies]
+lambda = [
+    { name = "mangum" },
 ]
 
 [package.dev-dependencies]
@@ -727,7 +731,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.13" },
     { name = "anthropic", extras = ["bedrock"], specifier = ">=1.0" },
     { name = "fastapi", specifier = ">=0.115" },
-    { name = "mangum", specifier = ">=0.19" },
+    { name = "mangum", marker = "extra == 'lambda'", specifier = ">=0.19" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pydantic", extras = ["email"], specifier = ">=2.7" },
     { name = "pydantic-settings", specifier = ">=2.3" },
@@ -736,6 +740,8 @@ requires-dist = [
     { name = "tzdata", specifier = ">=2024.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
+
+provides-extras = ["lambda"]
 
 [package.metadata.requires-dev]
 dev = [

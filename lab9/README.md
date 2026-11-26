@@ -223,8 +223,8 @@ Rules:
 
 Потрібен лише Google-акаунт.
 
-1. Завантажити `owid-co2-data.csv`: https://github.com/owid/co2-data (посилання *Download our complete
-   CO₂ and Greenhouse Gas Emissions dataset* → `.csv`).
+1. Завантажити `owid-co2-data.csv` (34 MB, колонки `country`, `year`, `iso_code`, `co2`, `co2_per_capita`):
+   https://owid-public.owid.io/data/co2/owid-co2-data.csv (джерело: https://github.com/owid/co2-data).
 2. https://lookerstudio.google.com → **Create → Data source → File Upload** → завантажити CSV → **Connect**.
    У полях: `year` — тип **Number** (або Date → Year), `iso_code` — **Geo → Country**, `co2`,
    `co2_per_capita` — Number, агрегація SUM/AVG.

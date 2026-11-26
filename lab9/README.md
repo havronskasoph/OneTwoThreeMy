@@ -11,6 +11,7 @@ lab9/
   local-cloudrun-check.txt        образ Cloud Run на PORT=8080 + PostgreSQL: health, читання з БД
   01-frontend-calendar.png        фронтенд завантажився, календар показує зустріч із PostgreSQL
   02-api-meetings-json.png        GET /api/meetings з того самого бекенду
+  owid-co2-countries.csv          дані для дашборду Looker Studio (OWID CO₂, лише країни)
 gcp/                              Terraform для Google Cloud (окремий workspace meetings-gcp)
 gcp/bootstrap/                    Part 0: service account для Terraform, Workload Identity Federation
 docs/adr/0008-google-cloud.md     Part 1: сервіс GCP для кожної частини, рішення щодо БД і пошти
@@ -221,22 +222,18 @@ Rules:
 
 ### Looker Studio
 
-Потрібен лише Google-акаунт.
+Дані: [owid-co2-countries.csv](owid-co2-countries.csv) — це `owid-co2-data.csv`
+(https://owid-public.owid.io/data/co2/owid-co2-data.csv) без агрегатів (World, континенти, групи доходу:
+порожній `iso_code` або `OWID_*`), з 1950 року, 5 колонок: `country`, `iso_code`, `year`, `co2`
+(млн т), `co2_per_capita` (т на особу). 16 948 рядків, 220 країн до 2025 року включно.
 
-1. Завантажити `owid-co2-data.csv` (34 MB, колонки `country`, `year`, `iso_code`, `co2`, `co2_per_capita`):
-   https://owid-public.owid.io/data/co2/owid-co2-data.csv (джерело: https://github.com/owid/co2-data).
-2. https://lookerstudio.google.com → **Create → Data source → File Upload** → завантажити CSV → **Connect**.
-   У полях: `year` — тип **Number** (або Date → Year), `iso_code` — **Geo → Country**, `co2`,
-   `co2_per_capita` — Number, агрегація SUM/AVG.
-3. **Create → Report** з цим джерелом. Додати фільтр рівня звіту `iso_code` **Is not null**, щоб
-   прибрати агрегати (World, Europe, High-income countries…).
-4. Графіки:
-   - **Line chart:** Dimension `year`, Metric `co2` (SUM), Breakdown `country`; діапазон 1950–2024.
-   - **Geo chart (Google Maps → Filled map або Geo chart):** Geo dimension `iso_code`, Metric `co2_per_capita`.
-   - **Bar chart — top 10:** Dimension `country`, Metric `co2`, Sort `co2` descending, **Rows: 10**.
-   - **Control:** **Add a control → Drop-down list** на `country` (або **Slider** на `year`).
-   Щоб геокарта і топ-10 не підсумовували всі роки, додати їм фільтр `year = 2023` (або вибирати рік контролем).
-5. **Share → Manage access → Anyone with the link can view** (або **Publish**), скопіювати посилання.
+1. https://lookerstudio.google.com → **Create → Data source → File Upload** → цей CSV → **Connect**;
+   `iso_code` → тип **Geo → Country** → **Create report**.
+2. **Line chart:** Dimension `year`, Metric `co2`, сортування `year` за зростанням.
+3. **Geo chart:** `iso_code` / `co2_per_capita`, фільтр `year = 2025`.
+4. **Bar chart:** `country` / `co2`, за спаданням, **Bars = 10**, фільтр `year = 2025`.
+5. **Drop-down list** на `country`.
+6. **Share → Anyone with the link can view.**
 
 ### Що ще з Part 4 (думки)
 

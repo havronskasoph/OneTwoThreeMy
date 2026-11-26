@@ -170,43 +170,40 @@ API, CDN, реєстр і секрети на обох хмарах майже �
 
 ### Мій промпт: рахунок → JSON
 
+Вставляється в `MY_PROMPT` (секція 5). Поля задає схема ноутбука (`Invoice`: `invoice_number`, `date`,
+`due_date`, `seller`, `buyer`, `items[description, qty, unit_price]`, `subtotal`, `vat`, `total`), тож
+промпт не повторює форму, а каже, **що** покласти в кожне поле.
+
 ```text
-You read ONE invoice and return its data as JSON.
+You extract data from ONE invoice. The answer format (JSON schema) is fixed; fill it like this:
 
-Reply with a single JSON object and nothing else: no explanation, no markdown, no ``` fences.
-Use exactly these keys, in this order:
-
-{
-  "invoice_number": string,
-  "invoice_date": "YYYY-MM-DD",
-  "due_date": "YYYY-MM-DD" or null,
-  "seller": {"name": string, "address": string or null},
-  "buyer": {"name": string, "address": string or null},
-  "currency": three-letter code such as "USD" or "EUR", or null,
-  "line_items": [
-    {"description": string, "quantity": number, "unit_price": number, "amount": number}
-  ],
-  "subtotal": number or null,
-  "tax": number or null,
-  "total": number
-}
+- invoice_number: the value after "Invoice No.", exactly as printed.
+- date: the invoice date (the line "Date"), written as YYYY-MM-DD.
+- due_date: the line "Due date", written as YYYY-MM-DD.
+- seller: the party after "From:". ONE plain string: the whole line exactly as printed, the
+  company name and its address separated by commas, e.g. "Acme Ltd, 1 Main St, Kyiv".
+  Never an object, never JSON inside the string.
+- buyer: the party after "Bill to:", written the same way as seller.
+- items: one object per row of the items table, top to bottom:
+  description exactly as printed, qty as a whole number, unit_price from the "Unit price"
+  column (not the "Amount" column). The Subtotal, VAT and Total lines are NOT items.
+- subtotal: the Subtotal amount.
+- vat: the VAT amount in money, not the percentage.
+- total: the final TOTAL amount, including VAT.
 
 Rules:
-1. Copy text exactly as printed. Do not translate, shorten or fix spelling.
-2. Numbers are plain JSON numbers with a dot as the decimal separator: no currency signs,
-   no thousands separators, no quotes. "$1,250.00" becomes 1250.00.
-3. Write every date as YYYY-MM-DD.
-4. If a value is not printed on the invoice, write null. Never guess, and never calculate a
-   value that is not printed.
-5. One object in "line_items" per row of the items table, top to bottom. Do not include the
-   header row or the subtotal, tax and total rows.
-6. "total" is the final amount due, including tax.
+1. Copy text exactly as printed: do not translate, shorten, reorder or correct spelling.
+2. Numbers are plain numbers with a dot for decimals: no currency signs, no thousands
+   separators. "$1,250.00" becomes 1250.00.
+3. Never invent or calculate a value that is not printed. If a field is missing from the
+   invoice, use "" for text and 0 for a number.
 ```
 
-Чому так: маленька модель (Qwen3-VL 2B) найкраще тримає формат, коли бачить точний шаблон об'єкта, а не
-опис словами; правила 2–4 закривають типові помилки (числа рядками, коми в сумах, вигадані дати); правило 4
-забороняє «домальовувати» відсутні поля, як і в парсері Lab 6. Якщо ноутбук дозволяє передати в Ollama
-`format="json"`, це додатково гарантує валідний JSON.
+Перша версія (з `seller`/`buyer` як об'єкти `{name, address}` і власними назвами ключів) дала 7/9 і для A,
+і для B: схема змусила модель покласти об'єкт у рядок, і `seller`, `buyer` не збіглися з еталоном. Звідси
+правило «ONE plain string» і опис кожного поля замість власного шаблону. Модель на обох входах читає
+«Kozelny**s**ka» замість «Kozelny**t**ska»: це помилка розпізнавання, промптом її не виправити, не
+підказуючи відповідь.
 
 ### Три речення
 
@@ -223,17 +220,23 @@ Rules:
 ### Looker Studio
 
 Дані: [owid-co2-countries.csv](owid-co2-countries.csv) — це `owid-co2-data.csv`
-(https://owid-public.owid.io/data/co2/owid-co2-data.csv) без агрегатів (World, континенти, групи доходу:
-порожній `iso_code` або `OWID_*`), з 1950 року, 5 колонок: `country`, `iso_code`, `year`, `co2`
-(млн т), `co2_per_capita` (т на особу). 16 948 рядків, 220 країн до 2025 року включно.
+(https://raw.githubusercontent.com/owid/co2-data/master/owid-co2-data.csv) без агрегатів (World, континенти,
+групи доходу: порожній `iso_code` або `OWID_*`), з 1950 року, 5 колонок: `country`, `iso_code`, `year`,
+`co2` (млн т), `co2_per_capita` (т на особу). 16 948 рядків, 220 країн до 2025 року включно. Вимоги до
+дашборду — із секції 2 ноутбука:
 
-1. https://lookerstudio.google.com → **Create → Data source → File Upload** → цей CSV → **Connect**;
-   `iso_code` → тип **Geo → Country** → **Create report**.
-2. **Line chart:** Dimension `year`, Metric `co2`, сортування `year` за зростанням.
-3. **Geo chart:** `iso_code` / `co2_per_capita`, фільтр `year = 2025`.
-4. **Bar chart:** `country` / `co2`, за спаданням, **Bars = 10**, фільтр `year = 2025`.
-5. **Drop-down list** на `country`.
-6. **Share → Anyone with the link can view.**
+1. https://lookerstudio.google.com → **Порожній звіт** → **Додати дані → Завантаження файлу** → цей CSV;
+   `iso_code` → тип **Географічні → Країна**.
+2. **Лінійна діаграма:** вимір `year`, розбивка `country`, показник `co2`, фільтр `country` = Ukraine, Poland, Germany.
+3. **Геодіаграма:** `iso_code` / `co2_per_capita`, фільтр `year = 2025`.
+4. **Стовпчаста діаграма:** `country` / `co2`, за спаданням, 10 стовпців, фільтр `year = 2025` (агрегатів у файлі вже немає).
+5. **Елемент керування:** спадний список на `country`.
+6. Назва звіту: «CO₂ emissions — Sofia Havronska».
+7. **Поділитися → Керувати доступом → Будь-хто, хто має посилання, може переглядати**.
+
+**Що я помітила в даних:** викиди CO₂ України впали з 707 млн т у 1990 році до 139 млн т у 2025-му
+(−80 %), причому лише за 2022 рік — на третину (211 → 143 млн т) через повномасштабне вторгнення; тепер
+Польща викидає вдвічі більше за Україну (284 млн т), а в топ-10 2025 року з Європи лишилася тільки Німеччина.
 
 ### Що ще з Part 4 (думки)
 
